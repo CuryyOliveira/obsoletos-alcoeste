@@ -4,12 +4,13 @@ import { ApiError, api } from '../api';
 import { PARAM_LOTE } from '../rotas';
 import { useAsync } from '../useAsync';
 import { Estado } from '../components/Estado';
+import { Galeria } from '../components/Galeria';
 
 export default function LotePublico({ previa = false }: { previa?: boolean }) {
   const t = useParams()[PARAM_LOTE] ?? '';
   const { data, error, loading, reload } = useAsync(() => api.lote(t), [t]);
   const voltar = (useLocation().state as { voltar?: string } | null)?.voltar;
-  const [zoom, setZoom] = useState<string | null>(null);
+  const [galeria, setGaleria] = useState<{ fotos: string[]; i: number; titulo: string } | null>(null);
 
   if (error instanceof ApiError && error.status === 404)
     return (
@@ -32,22 +33,27 @@ export default function LotePublico({ previa = false }: { previa?: boolean }) {
             <ul className="materiais">
               {data.materiais.map((m, i) => (
                 <li key={i} className="material">
-                  {m.foto ? (
-                    <button className="thumb" onClick={() => setZoom(m.foto)} aria-label={`Ampliar foto: ${m.descricao}`}>
-                      <img src={m.foto} alt={m.descricao} loading="lazy" decoding="async" />
+                  {m.fotos.length > 0 ? (
+                    <button className="thumb" onClick={() => setGaleria({ fotos: m.fotos, i: 0, titulo: m.descricao })}
+                      aria-label={m.fotos.length > 1 ? `Ver as ${m.fotos.length} fotos: ${m.descricao}` : `Ampliar foto: ${m.descricao}`}>
+                      <img src={m.fotos[0]} alt={m.descricao} loading="lazy" decoding="async" />
+                      {m.fotos.length > 1 && <span className="mais">+{m.fotos.length - 1}</span>}
                     </button>
                   ) : <div className="thumb vazio">sem foto</div>}
-                  <div><strong>{m.descricao}</strong><span>Quantidade: {m.quantidade}</span></div>
+                  <div>
+                    <strong>{m.descricao}</strong>
+                    <span>Quantidade: {m.quantidade}</span>
+                    {m.fotos.length > 1 && <span>{m.fotos.length} fotos · toque na foto para ver todas</span>}
+                  </div>
                 </li>
               ))}
             </ul>
           </>
         )}
       </Estado>
-      {zoom && (
-        <div className="zoom" onClick={() => setZoom(null)} role="dialog" aria-label="Foto ampliada">
-          <img src={zoom} alt="" /><button className="btn">Fechar</button>
-        </div>
+      {galeria && (
+        <Galeria fotos={galeria.fotos} indice={galeria.i} titulo={galeria.titulo}
+          onMudar={(i) => setGaleria({ ...galeria, i })} onFechar={() => setGaleria(null)} />
       )}
     </main>
   );

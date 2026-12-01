@@ -32,12 +32,14 @@ export function createMock(): DataSource {
     quantidade: q,
     lote: l,
     urlImagem: foto ? placeholder(id) : null,
+    extras: [],
   }));
   const feitos = new Map<string, string>(); // uploadId -> urlImagem
   const adicionados = new Map<string, string>(); // requestId -> id
   const lotesMem: Lote[] = [...lotes];
   const lotesFeitos = new Map<string, number>(); // requestId -> número
   const excluidos = new Set<string>();
+  const somasFeitas = new Map<string, { anterior: number; atual: number }>(); // requestId -> resultado
   const qtdFeitas = new Map<string, { alterada: boolean; anterior: number; atual: number }>(); // requestId -> resultado
 
   return {
@@ -45,16 +47,18 @@ export function createMock(): DataSource {
       return lotesMem.map((l) => ({ ...l }));
     },
     async listMateriais() {
-      return materiais.map((m) => ({ ...m }));
+      return materiais.map((m) => ({ ...m, extras: [...m.extras] }));
     },
-    async salvarFoto({ materialId, uploadId, jpeg }) {
+    async salvarFoto({ materialId, uploadId, jpeg, extra }) {
       const prev = feitos.get(uploadId);
       if (prev) return { urlImagem: prev };
       const m = materiais.find((x) => x.id === materialId);
       if (!m) throw new Error('Material não encontrado');
-      m.urlImagem = 'data:image/jpeg;base64,' + jpeg.toString('base64');
-      feitos.set(uploadId, m.urlImagem);
-      return { urlImagem: m.urlImagem };
+      const url = 'data:image/jpeg;base64,' + jpeg.toString('base64');
+      if (extra) m.extras.push(url);
+      else m.urlImagem = url;
+      feitos.set(uploadId, url);
+      return { urlImagem: url };
     },
     async adicionarMaterial(input) {
       const ja = adicionados.get(input.requestId);
@@ -64,7 +68,7 @@ export function createMock(): DataSource {
       let n = 1;
       while (usados.has(pref + String(n).padStart(3, '0'))) n++;
       const id = pref + String(n).padStart(3, '0');
-      materiais.push({ id, codigo: input.codigo, descricao: input.descricao, quantidade: input.quantidade, lote: input.lote, urlImagem: null });
+      materiais.push({ id, codigo: input.codigo, descricao: input.descricao, quantidade: input.quantidade, lote: input.lote, urlImagem: null, extras: [] });
       adicionados.set(input.requestId, id);
       return { id };
     },
@@ -92,15 +96,28 @@ export function createMock(): DataSource {
       qtdFeitas.set(requestId, r);
       return r;
     },
-    async registrarUrl({ materialId, urlImagem }) {
+    async registrarUrl({ materialId, urlImagem, extra }) {
       const m = materiais.find((x) => x.id === materialId);
       if (!m) throw new Error('Material não encontrado');
-      m.urlImagem = urlImagem;
+      if (extra) {
+        if (!m.extras.includes(urlImagem)) m.extras.push(urlImagem); // mesma URL não entra duas vezes
+      } else m.urlImagem = urlImagem;
     },
-    async lerFoto(materialId) {
+    async somarQuantidade({ materialId, quantidade, requestId }) {
+      const ja = somasFeitas.get(requestId);
+      if (ja) return ja;
       const m = materiais.find((x) => x.id === materialId);
-      if (!m?.urlImagem) return null;
-      const [head, b64] = m.urlImagem.split(',');
+      if (!m) throw new Error('Material não encontrado');
+      const r = { anterior: m.quantidade, atual: Math.round((m.quantidade + quantidade) * 1000) / 1000 };
+      m.quantidade = r.atual;
+      somasFeitas.set(requestId, r);
+      return r;
+    },
+    async lerFoto(materialId, indice = 0) {
+      const m = materiais.find((x) => x.id === materialId);
+      const url = indice === 0 ? m?.urlImagem : m?.extras[indice - 1];
+      if (!url || !url.startsWith('data:')) return null;
+      const [head, b64] = url.split(',');
       return { contentType: head.slice(5, head.indexOf(';')), data: Buffer.from(b64, 'base64') };
     },
   };

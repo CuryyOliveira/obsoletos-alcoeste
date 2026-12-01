@@ -3,7 +3,7 @@ import { sessaoValida } from '../server/auth.js';
 import { ehUrlBlob } from '../server/blob.js';
 import { getDataSource, snapshot } from '../server/datasource.js';
 import { numeroDoToken } from '../server/links.js';
-import { fotoPublica } from '../server/publish.js';
+import { fotoPublica, urlDaFoto } from '../server/publish.js';
 import { idValido } from '../server/validate.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -19,9 +19,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader('Cache-Control', doLote
         ? 'public, s-maxage=3600, max-age=300, stale-while-revalidate=86400'
         : req.query.v ? 'private, max-age=86400' : 'private, max-age=60');
-    const url = material.urlImagem;
+    const idx = req.query.i === undefined ? 0 : Number(req.query.i);
+    if (!Number.isInteger(idx) || idx < 0 || idx > 200) return res.status(404).end();
+    const url = urlDaFoto(material, idx);
+    if (!url) return res.status(404).end();
     if (ehUrlBlob(url)) return res.redirect(302, url);
-    const foto = await getDataSource().lerFoto(id);
+    const foto = await getDataSource().lerFoto(id, idx);
     if (!foto) return res.status(404).end();
     res.setHeader('Content-Type', foto.contentType);
     res.status(200).send(foto.data);

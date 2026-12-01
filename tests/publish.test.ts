@@ -10,7 +10,7 @@ describe('catálogo público', () => {
     const [lotes, ms] = [await ds.listLotes(), await ds.listMateriais()];
     // O ID_MATERIAL só aparece como chave da imagem (/api/img?m=...&t=...), que exige o token do próprio lote.
     const json = JSON.stringify(detalhePublico(1, lotes, ms, '1-tok'))
-      .replace(/\/api\/img\?m=[\w.-]+&t=[\w-]+/g, '/api/img');
+      .replace(/\/api\/img\?m=[\w.-]+&i=\d+&t=[\w-]+/g, '/api/img');
     expect(json).not.toMatch(/COD-/);
     expect(json).not.toMatch(/"id"/);
     expect(json).not.toMatch(/M00\d/);
@@ -74,8 +74,24 @@ describe('fotos: Drive x Blob', () => {
   });
   it('catálogo público usa URL direta só para o nosso Blob; outras URLs passam pelo proxy', () => {
     const l = [{ numero: 4, nome: 'N' }];
-    const mk = (u: string): import('../server/types').Material => ({ id: 'X1', codigo: 'c', descricao: 'd', quantidade: 1, urlImagem: u, lote: 4 });
-    expect(detalhePublico(4, l, [mk(url)], '4-tok')!.materiais[0].foto).toBe(url);
-    expect(detalhePublico(4, l, [mk('https://evil.example.com/a.jpg')], '4-tok')!.materiais[0].foto).toBe('/api/img?m=X1&t=4-tok');
+    const mk = (u: string): import('../server/types').Material => ({ id: 'X1', codigo: 'c', descricao: 'd', quantidade: 1, urlImagem: u, extras: [], lote: 4 });
+    expect(detalhePublico(4, l, [mk(url)], '4-tok')!.materiais[0].fotos).toEqual([url]);
+    expect(detalhePublico(4, l, [mk('https://evil.example.com/a.jpg')], '4-tok')!.materiais[0].fotos).toEqual(['/api/img?m=X1&i=0&t=4-tok']);
+  });
+  it('a página do lote recebe TODAS as fotos do material: principal primeiro, depois as extras na ordem', () => {
+    const l = [{ numero: 4, nome: 'N' }];
+    const blob2 = 'https://abc123.public.blob.vercel-storage.com/fotos/X1/u2.jpg';
+    const m: import('../server/types').Material = {
+      id: 'X1', codigo: 'c', descricao: 'd', quantidade: 1, lote: 4,
+      urlImagem: 'https://drive.google.com/file/d/AAAAAAAAAAAAAAAAAAAAAAAA/view',
+      extras: ['https://drive.google.com/file/d/BBBBBBBBBBBBBBBBBBBBBBBB/view', blob2],
+    };
+    expect(detalhePublico(4, l, [m], '4-tok')!.materiais[0].fotos).toEqual(['/api/img?m=X1&i=0&t=4-tok', '/api/img?m=X1&i=1&t=4-tok', blob2]);
+  });
+  it('material sem principal mas com extras ainda mostra as extras (índices preservados)', () => {
+    const l = [{ numero: 4, nome: 'N' }];
+    const m: import('../server/types').Material = { id: 'X1', codigo: 'c', descricao: 'd', quantidade: 1, lote: 4, urlImagem: null, extras: ['https://drive.google.com/file/d/BBBBBBBBBBBBBBBBBBBBBBBB/view'] };
+    expect(detalhePublico(4, l, [m], 't')!.materiais[0].fotos).toEqual(['/api/img?m=X1&i=1&t=t']);
+    expect(fotoPublica('X1', l, [m])).toBe(true);
   });
 });

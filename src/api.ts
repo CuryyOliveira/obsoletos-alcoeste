@@ -1,10 +1,10 @@
 export interface PublicLoteDetalhe {
   numero: number; nome: string; totalItens: number; totalPecas: number;
-  materiais: { descricao: string; quantidade: number; foto: string | null }[];
+  materiais: { descricao: string; quantidade: number; fotos: string[] }[];
 }
 export interface Lote { numero: number; nome: string; token: string | null }
 export interface Material {
-  id: string; codigo: string; descricao: string; quantidade: number; urlImagem: string | null; lote: number;
+  id: string; codigo: string; descricao: string; quantidade: number; urlImagem: string | null; extras: string[]; lote: number;
 }
 
 export interface LoteResumo { numero: number; nome: string; totalItens: number; totalPecas: number; token: string }
@@ -54,9 +54,18 @@ export const api = {
     req<{ ok: boolean }>('/api/admin/material', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'excluir', id }),
     }),
-  foto: (materialId: string, uploadId: string, imagem: string, quantidade: number | null) =>
-    req<{ ok: boolean; quantidade: { anterior: number; atual: number } | null }>('/api/admin/foto', {
+  /** `extra`: foto ADICIONAL (a principal fica); `somar`: saldo a somar junto; `quantidade`: troca (só na 1ª foto). */
+  foto: (materialId: string, uploadId: string, imagem: string, o: { quantidade?: number | null; extra?: boolean; somar?: number | null } = {}) =>
+    req<{
+      ok: boolean; extra: boolean;
+      quantidade: { anterior: number; atual: number } | null;
+      soma: { anterior: number; atual: number } | null;
+    }>('/api/admin/foto', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ materialId, uploadId, imagem, quantidade }),
+      body: JSON.stringify({ materialId, uploadId, imagem, quantidade: o.quantidade ?? null, extra: o.extra === true, somar: o.somar ?? null }),
+    }),
+  somarSaldo: (id: string, quantidade: number, requestId: string) =>
+    req<{ ok: boolean; anterior: number; atual: number }>('/api/admin/material', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'somar', id, quantidade, requestId }),
     }),
 };

@@ -4,9 +4,9 @@ import { api, type Material } from '../api';
 import { useAsync } from '../useAsync';
 import { Estado } from '../components/Estado';
 import { novoUploadId, reduzirImagem } from '../imagem';
-import { lerQuantidade } from '../quantidade';
-
-const fmtQtd = (n: number) => String(n).replace('.', ',');
+import { fmtQtd, lerQuantidade, lerSoma } from '../quantidade';
+import { fotosDoItem } from '../fotos';
+import { SomarSaldo } from '../components/SomarSaldo';
 
 export default function AdminFoto() {
   const { id = '' } = useParams();
@@ -22,6 +22,11 @@ export default function AdminFoto() {
   const [etapa, setEtapa] = useState<'qtd' | 'diff' | null>(null);
   const [qtdTxt, setQtdTxt] = useState('');
   const [erroQtd, setErroQtd] = useState('');
+  // 2ª foto em diante: foto ADICIONAL (a principal fica). "Substituir" volta ao fluxo antigo (troca a principal + confirma Qtd.).
+  const [substituir, setSubstituir] = useState(false);
+  const [ver, setVer] = useState(0); // foto exibida em tamanho grande; -1 = a última
+  const [somarTxt, setSomarTxt] = useState('');
+  const [erroSoma, setErroSoma] = useState('');
   const [excluindo, setExcluindo] = useState(false);
   const [erroExcluir, setErroExcluir] = useState('');
   const uploadId = useRef(novoUploadId()); // mesmo id em novas tentativas => sem duplicar
@@ -30,7 +35,9 @@ export default function AdminFoto() {
   useEffect(() => { uploadId.current = novoUploadId(); setEtapa(null); }, [previa]);
 
   const m = data?.materiais.find((x) => x.id === id) ?? (doEstado?.id === id ? doEstado : undefined);
-  const versaoFoto = m?.urlImagem ? encodeURIComponent(m.urlImagem.slice(-24)) : '0';
+  const fotos = m ? fotosDoItem(m) : [];
+  const extra = !!m?.urlImagem && !substituir; // item que já tem foto: a nova é adicional
+  const idxVer = fotos.length === 0 ? 0 : ver < 0 ? fotos.length - 1 : Math.min(ver, fotos.length - 1);
 
   async function escolher(f?: File) {
     if (!f) return;
@@ -54,14 +61,33 @@ export default function AdminFoto() {
     if (!previa || !m) return;
     setBusy(true); setMsg(null);
     try {
-      const r = await api.foto(m.id, uploadId.current, previa, quantidade);
+      const r = await api.foto(m.id, uploadId.current, previa, { quantidade });
       setMsg({
         tipo: 'ok',
         texto: r.quantidade
           ? `Foto salva! Quantidade alterada de ${fmtQtd(r.quantidade.anterior)} para ${fmtQtd(r.quantidade.atual)}.`
           : 'Foto salva com sucesso!',
       });
-      setPrevia(null);
+      setPrevia(null); setSubstituir(false);
+      fresco.current = true;
+      reload();
+    } catch (e) { setMsg({ tipo: 'erro', texto: (e as Error).message }); }
+    setBusy(false);
+  }
+  /** Foto adicional, com saldo opcional a somar na mesma operação. */
+  async function salvarExtra() {
+    if (!previa || !m) return;
+    const s = lerSoma(somarTxt);
+    if (s !== null && Number.isNaN(s)) { setErroSoma('Digite um número maior que zero ou deixe em branco.'); return; }
+    setBusy(true); setMsg(null); setErroSoma('');
+    try {
+      const r = await api.foto(m.id, uploadId.current, previa, { extra: true, somar: s });
+      setMsg({
+        tipo: 'ok',
+        texto: (r.extra ? 'Foto adicional salva!' : 'Foto salva com sucesso!') +
+          (r.soma ? ` Saldo somado: ${fmtQtd(r.soma.anterior)} + ${fmtQtd(s ?? 0)} = ${fmtQtd(r.soma.atual)}.` : ''),
+      });
+      setPrevia(null); setSomarTxt(''); setVer(-1);
       fresco.current = true;
       reload();
     } catch (e) { setMsg({ tipo: 'erro', texto: (e as Error).message }); }
@@ -87,11 +113,43 @@ export default function AdminFoto() {
             <p>{m.codigo} · Lote {m.lote} · Quantidade {m.quantidade}</p>
             {previa ? (
               <img className="previa" src={previa} alt="Prévia da nova foto" />
-            ) : m.urlImagem ? (
-              <img className="previa" src={`/api/img?m=${encodeURIComponent(m.id)}&v=${versaoFoto}`} alt="Foto atual" />
+            ) : fotos.length > 0 ? (
+              <img className="previa" src={fotos[idxVer].src} alt={`Foto ${idxVer + 1} de ${fotos.length}`} />
             ) : <div className="previa vazio">Sem foto</div>}
+            {!previa && fotos.length > 1 && (
+              <>
+                <p>{fotos.length} fotos neste item (a 1ª é a principal). Toque para ver:</p>
+                <div className="tira" aria-label="Fotos do item">
+                  {fotos.map((f, i) => (
+                    <button key={f.idx} className={i === idxVer ? 'atual' : ''} aria-label={`Ver foto ${i + 1}`} onClick={() => setVer(i)}>
+                      <img src={f.src} alt="" loading="lazy" decoding="async" />
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             {msg && <p className={msg.tipo === 'ok' ? 'ok' : 'erro'} role="status">{msg.texto}</p>}
-            {previa && etapa === 'qtd' ? (
+            {previa && extra ? (
+              <div className="aviso" role="group" aria-label="Foto adicional">
+                <strong>Foto adicional deste item</strong>
+                <p>A foto principal continua como está; esta entra junto, e a página do lote mostra todas.</p>
+                <label>Somar ao saldo (opcional)
+                  <input inputMode="decimal" value={somarTxt} disabled={busy} placeholder="Ex.: 5 — deixe em branco para não somar"
+                    onChange={(e) => { setSomarTxt(e.target.value); setErroSoma(''); }} />
+                </label>
+                {(() => {
+                  const s = lerSoma(somarTxt);
+                  return s !== null && !Number.isNaN(s)
+                    ? <p>Saldo: <strong>{fmtQtd(m.quantidade)} + {fmtQtd(s)} = {fmtQtd(Math.round((m.quantidade + s) * 1000) / 1000)}</strong> (fica registrado na aba Historico)</p>
+                    : <p>Saldo atual: <strong>{fmtQtd(m.quantidade)}</strong></p>;
+                })()}
+                {erroSoma && <p className="erro" role="alert">{erroSoma}</p>}
+                <div className="acoes">
+                  <button className="btn primario grande" onClick={salvarExtra} disabled={busy}>{busy ? 'Salvando…' : 'Salvar foto adicional'}</button>
+                  <button className="btn grande" onClick={() => { setPrevia(null); setMsg(null); setErroSoma(''); }} disabled={busy}>Cancelar</button>
+                </div>
+              </div>
+            ) : previa && etapa === 'qtd' ? (
               <div className="aviso" role="group" aria-label="Confirmar quantidade">
                 <label>
                   <strong>Confirme a quantidade (Qtd.)</strong>
@@ -122,8 +180,10 @@ export default function AdminFoto() {
               </div>
             ) : (
               <div className="acoes">
-                <button className="btn primario grande" onClick={() => cam.current?.click()}>📷 Tirar foto</button>
-                <button className="btn grande" onClick={() => gal.current?.click()}>🖼️ Escolher da galeria</button>
+                <button className="btn primario grande" onClick={() => cam.current?.click()}>{extra ? '📷 Adicionar outra foto' : '📷 Tirar foto'}</button>
+                <button className="btn grande" onClick={() => gal.current?.click()}>{extra ? '🖼️ Outra foto da galeria' : '🖼️ Escolher da galeria'}</button>
+                {extra && <button className="link" onClick={() => setSubstituir(true)}>Substituir a foto principal</button>}
+                {m.urlImagem && substituir && <button className="link" onClick={() => setSubstituir(false)}>Voltar a adicionar outra foto</button>}
                 {msg?.tipo === 'ok' && <button className="btn grande" onClick={() => nav(`/admin/materiais?lote=${m.lote}`)}>Voltar à lista</button>}
               </div>
             )}
@@ -131,6 +191,8 @@ export default function AdminFoto() {
               onChange={(e) => { escolher(e.target.files?.[0]); e.target.value = ''; }} />
             <input ref={gal} type="file" accept="image/*" hidden
               onChange={(e) => { escolher(e.target.files?.[0]); e.target.value = ''; }} />
+            <hr />
+            <SomarSaldo id={m.id} quantidade={m.quantidade} onSomado={() => { setMsg(null); fresco.current = true; reload(); }} />
             <hr />
             {!excluindo ? (
               <button className="btn perigo" onClick={() => setExcluindo(true)} disabled={busy}>Excluir item</button>

@@ -9,3 +9,16 @@ export function lerQuantidade(txt: string): number | null {
   const v = Number(n);
   return Number.isFinite(v) && v <= 1_000_000 && Math.round(v * 1000) === v * 1000 ? v : NaN;
 }
+
+/** Número para exibir ao usuário: vírgula decimal ("4,5"). */
+export const fmtQtd = (n: number) => String(n).replace('.', ',');
+
+/** Quantidade a SOMAR digitada: null = vazio; NaN = inválida (inclui zero e negativos); senão o número (> 0). */
+export function lerSoma(txt: string): number | null {
+  const q = lerQuantidade(txt);
+  if (q === null) return null;
+  return Number.isNaN(q) || q <= 0 ? NaN : q;
+}
+
+/** Saldo depois de somar, sem ruído de ponto flutuante (3 casas). */
+export const somarSaldo = (atual: number, soma: number) => Math.round((atual + soma) * 1000) / 1000;

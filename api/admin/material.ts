@@ -1,9 +1,9 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { exigirAdmin } from '../../server/auth.js';
 import { getDataSource, invalidate, snapshot } from '../../server/datasource.js';
-import { idValido, validarNovoLote, validarNovoMaterial } from '../../server/validate.js';
+import { idValido, validarNovoLote, validarNovoMaterial, validarSoma } from '../../server/validate.js';
 
-/** POST { acao: 'adicionar', lote, codigo, descricao, quantidade, requestId } | { acao: 'criarLote', numero, nome, requestId } | { acao: 'excluir', id } — só administrador. */
+/** POST { acao: 'somar', id, quantidade, requestId } | { acao: 'adicionar', lote, codigo, descricao, quantidade, requestId } | { acao: 'criarLote', numero, nome, requestId } | { acao: 'excluir', id } — só administrador. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).end();
   if (!exigirAdmin(req, res)) return;
@@ -33,6 +33,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       invalidate();
       return res.status(200).json({ ok: true, numero: r.numero, aba: r.aba });
     }
+    if (body.acao === 'somar') {
+      const q = validarSoma(body.quantidade);
+      if ('erro' in q) return res.status(400).json({ erro: q.erro });
+      if (!idValido(body.id) || !idValido(body.requestId)) return res.status(400).json({ erro: 'Requisição inválida. Recarregue a página.' });
+      const { materiais } = await snapshot();
+      if (!materiais.some((m) => m.id === body.id)) return res.status(404).json({ erro: 'Item não encontrado (talvez tenha sido excluído).' });
+      const r = await getDataSource().somarQuantidade({ materialId: body.id, quantidade: q.valor, requestId: body.requestId });
+      invalidate();
+      return res.status(200).json({ ok: true, anterior: r.anterior, atual: r.atual });
+    }
     if (body.acao === 'excluir') {
       if (!idValido(body.id)) return res.status(400).json({ erro: 'Item inválido.' });
       const { materiais } = await snapshot(true);
@@ -43,7 +53,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     return res.status(400).json({ erro: 'Ação inválida.' });
   } catch (e) {
-    console.error('admin/material', (e as Error).message);
+    const msg = (e as Error).message;
+    console.error('admin/material', msg);
+    if (/quantidade_formula/.test(msg)) return res.status(409).json({ erro: 'A quantidade deste item é calculada por fórmula na planilha. Altere direto na planilha.' });
+    if (/limite_excedido/.test(msg)) return res.status(400).json({ erro: 'O total passaria de 1.000.000. Confira o valor.' });
     res.status(502).json({ erro: 'Não foi possível gravar na planilha. Tente novamente.' });
   }
 }

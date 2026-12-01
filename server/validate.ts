@@ -55,3 +55,10 @@ export function validarNovoLote(b: Record<string, unknown> | undefined): { valor
   if (!idValido(b?.requestId)) return { erro: 'Requisição inválida. Recarregue a página.' };
   return { valor: { numero, nome, requestId: b!.requestId as string } };
 }
+
+/** Quantidade a SOMAR ao saldo: número maior que zero, até 1.000.000 e 3 casas decimais. */
+export function validarSoma(v: unknown): { valor: number } | { erro: string } {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v > 1_000_000 || Math.round(v * 1000) !== v * 1000)
+    return { erro: 'Quantidade a somar inválida. Use um número maior que zero (até 1.000.000).' };
+  return { valor: v };
+}

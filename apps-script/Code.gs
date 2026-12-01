@@ -11,6 +11,7 @@ var ABA_MATERIAIS = 'Materiais';
 var ABA_LOTES = 'Lotes';
 var ABA_EXCLUIDOS = 'Excluidos';
 var ABA_HISTORICO = 'Historico';
+var ABA_FOTOS = 'Fotos'; // fotos EXTRAS de um material (a 1ª continua em URL_IMAGEM)
 var ABA_MODELO_LOTE = 'Lote 1'; // aba-modelo (visão do comprador) copiada para cada lote novo
 var MAX_BYTES = 3 * 1024 * 1024;
 var MAX_IMG_BYTES = 12 * 1024 * 1024;
@@ -34,6 +35,7 @@ function doPost(e) {
       case 'add': return out(adicionarMaterial(req));
       case 'delete': return out(excluirMaterial(req));
       case 'qty': return out(alterarQuantidade(req));
+      case 'addqty': return out(somarQuantidade(req));
       case 'addlote': return out(criarLote(req));
       default: return out({ ok: false, erro: 'acao_invalida' });
     }
@@ -96,6 +98,7 @@ function lerTudo() {
   }
   var M = tabela(ABA_MATERIAIS, ['ID_MATERIAL', 'VENDA', 'CODIGO', 'DESCRICAO', 'QUANTIDADE', 'URL_IMAGEM']);
   var materiais = [];
+  var extras = lerFotosExtras();
   for (var j = 1; j < M.v.length; j++) {
     var r = M.v[j];
     var id = String(r[M.idx['ID_MATERIAL']]).trim();
@@ -109,6 +112,7 @@ function lerTudo() {
       descricao: String(r[M.idx['DESCRICAO']]).trim(),
       quantidade: isFinite(q) ? q : 0,
       urlImagem: url || null,
+      extras: extras[id] || [],
       lote: lote,
     });
   }
@@ -121,6 +125,49 @@ function achar(M, id) {
   for (var i = 1; i < M.v.length; i++) if (String(M.v[i][M.idx['ID_MATERIAL']]).trim() === id) achados.push(i + 1);
   if (achados.length !== 1) throw new Error('id_' + (achados.length ? 'duplicado' : 'inexistente'));
   return achados[0];
+}
+
+/** Aba auxiliar, criada na primeira vez que for preciso (cabeçalho na linha 1). */
+function garantirAba(nome, cabecalho) {
+  var ss = SpreadsheetApp.getActive();
+  var sh = ss.getSheetByName(nome);
+  if (!sh) {
+    sh = ss.insertSheet(nome);
+    sh.getRange(1, 1, 1, cabecalho.length).setValues([cabecalho]);
+  }
+  return sh;
+}
+
+/** URLs das fotos EXTRAS por ID_MATERIAL, na ordem em que foram tiradas. Aba ausente ou sem cabeçalho = sem extras. */
+function lerFotosExtras() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(ABA_FOTOS);
+  var mapa = {};
+  if (!sh || sh.getLastRow() < 2) return mapa;
+  var v = sh.getDataRange().getValues();
+  var idx = {};
+  for (var c = 0; c < v[0].length; c++) idx[norm(v[0][c])] = c;
+  if (idx['ID_MATERIAL'] === undefined || idx['URL'] === undefined) {
+    console.error('aba Fotos sem cabeçalho ID_MATERIAL/URL');
+    return mapa;
+  }
+  for (var i = 1; i < v.length; i++) {
+    var id = String(v[i][idx['ID_MATERIAL']]).trim();
+    var url = String(v[i][idx['URL']]).trim();
+    if (id && url) (mapa[id] = mapa[id] || []).push(url);
+  }
+  return mapa;
+}
+
+/** Acrescenta uma foto extra na aba Fotos. A mesma URL não entra duas vezes para o mesmo material. */
+function anexarFoto(id, url) {
+  var sh = garantirAba(ABA_FOTOS, ['ID_MATERIAL', 'URL', 'DATA_HORA']);
+  if ((lerFotosExtras()[id] || []).indexOf(url) >= 0) return;
+  var lin = sh.getLastRow() + 1;
+  var cel = sh.getRange(lin, 1);
+  cel.setNumberFormat('@');
+  cel.setValue(id);
+  sh.getRange(lin, 2).setValue(url);
+  sh.getRange(lin, 3).setValue(new Date());
 }
 
 function salvarFoto(req) {
@@ -143,7 +190,8 @@ function salvarFoto(req) {
       url = 'https://drive.google.com/file/d/' + file.getId() + '/view';
       props.setProperty('up_' + up, url); // grava ANTES da planilha: se a escrita falhar, a repetição reaproveita o arquivo
     }
-    M.sh.getRange(linha, M.idx['URL_IMAGEM'] + 1).setValue(url);
+    if (req.extra === true) anexarFoto(id, url); // foto adicional: não mexe em URL_IMAGEM
+    else M.sh.getRange(linha, M.idx['URL_IMAGEM'] + 1).setValue(url);
     return { ok: true, urlImagem: url };
   } finally {
     lock.releaseLock();
@@ -154,8 +202,11 @@ function salvarFoto(req) {
 function lerImagem(req) {
   var id = String(req.materialId || '');
   if (!/^[\w.-]{1,64}$/.test(id)) return { ok: false, erro: 'dados_invalidos' };
+  var n = Number(req.n || 0); // 0 = foto principal (URL_IMAGEM); k = k-ésima foto extra (aba Fotos)
+  if (!isFinite(n) || n < 0 || n % 1 || n > 200) return { ok: false, erro: 'dados_invalidos' };
   var M = tabela(ABA_MATERIAIS, ['ID_MATERIAL', 'URL_IMAGEM']);
-  var url = String(M.v[achar(M, id) - 1][M.idx['URL_IMAGEM']]).trim();
+  var linhaImg = achar(M, id);
+  var url = n === 0 ? String(M.v[linhaImg - 1][M.idx['URL_IMAGEM']]).trim() : (lerFotosExtras()[id] || [])[n - 1] || '';
   var m = /(?:\/d\/|[?&]id=)([-\w]{20,})/.exec(url);
   if (!m) return { ok: false, erro: 'sem_imagem' };
   var blob = DriveApp.getFileById(m[1]).getBlob();
@@ -173,7 +224,9 @@ function registrarUrl(req) {
   lock.waitLock(20000);
   try {
     var M = tabela(ABA_MATERIAIS, ['ID_MATERIAL', 'URL_IMAGEM']);
-    M.sh.getRange(achar(M, id), M.idx['URL_IMAGEM'] + 1).setValue(url);
+    var linhaUrl = achar(M, id);
+    if (req.extra === true) anexarFoto(id, url);
+    else M.sh.getRange(linhaUrl, M.idx['URL_IMAGEM'] + 1).setValue(url);
     return { ok: true, urlImagem: url };
   } finally {
     lock.releaseLock();
@@ -315,30 +368,70 @@ function alterarQuantidade(req) {
     if (!isFinite(anterior)) anterior = 0; // célula vazia conta como 0
     if (anterior === qtd) return { ok: true, alterada: false, anterior: anterior, atual: qtd };
     if (!props.getProperty('qtyh_' + rid)) { // histórico ANTES da troca: nenhuma alteração fica sem registro
-      var ss = SpreadsheetApp.getActive();
-      var h = ss.getSheetByName(ABA_HISTORICO);
-      if (!h) {
-        h = ss.insertSheet(ABA_HISTORICO);
-        h.getRange(1, 1, 1, 8).setValues([['DATA_HORA', 'ID_MATERIAL', 'VENDA', 'LOTE', 'CODIGO', 'DESCRICAO', 'QTD_ANTERIOR', 'QTD_NOVA']]);
-      }
-      var lin = h.getLastRow() + 1;
-      var lote = String(r[M.idx['LOTE']]).trim();
-      var cod = String(r[M.idx['CODIGO']]).trim();
-      var desc = String(r[M.idx['DESCRICAO']]).trim();
-      // textos vindos da planilha nunca viram fórmula no histórico
-      [2, 4, 5, 6].forEach(function (c) { h.getRange(lin, c).setNumberFormat('@'); });
-      h.getRange(lin, 1).setValue(new Date());
-      h.getRange(lin, 2).setValue(id);
-      h.getRange(lin, 3).setValue(r[M.idx['VENDA']]);
-      h.getRange(lin, 4).setValue(lote);
-      h.getRange(lin, 5).setValue(cod);
-      h.getRange(lin, 6).setValue(desc);
-      h.getRange(lin, 7).setValue(anterior);
-      h.getRange(lin, 8).setValue(qtd);
+      escreverHistorico(M, r, id, anterior, qtd);
       props.setProperty('qtyh_' + rid, '1');
     }
     M.sh.getRange(linha, M.idx['QUANTIDADE'] + 1).setValue(qtd);
     return { ok: true, alterada: true, anterior: anterior, atual: qtd };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Uma linha na aba Historico (criada se não existir). Textos vindos da planilha nunca viram fórmula. */
+function escreverHistorico(M, r, id, anterior, nova) {
+  var ss = SpreadsheetApp.getActive();
+  var h = ss.getSheetByName(ABA_HISTORICO);
+  if (!h) {
+    h = ss.insertSheet(ABA_HISTORICO);
+    h.getRange(1, 1, 1, 8).setValues([['DATA_HORA', 'ID_MATERIAL', 'VENDA', 'LOTE', 'CODIGO', 'DESCRICAO', 'QTD_ANTERIOR', 'QTD_NOVA']]);
+  }
+  var lin = h.getLastRow() + 1;
+  [2, 4, 5, 6].forEach(function (c) { h.getRange(lin, c).setNumberFormat('@'); });
+  h.getRange(lin, 1).setValue(new Date());
+  h.getRange(lin, 2).setValue(id);
+  h.getRange(lin, 3).setValue(r[M.idx['VENDA']]);
+  h.getRange(lin, 4).setValue(String(r[M.idx['LOTE']]).trim());
+  h.getRange(lin, 5).setValue(String(r[M.idx['CODIGO']]).trim());
+  h.getRange(lin, 6).setValue(String(r[M.idx['DESCRICAO']]).trim());
+  h.getRange(lin, 7).setValue(anterior);
+  h.getRange(lin, 8).setValue(nova);
+}
+
+/**
+ * SOMA uma quantidade ao saldo atual do material (segunda conferência: "achei mais N"). O valor anterior é lido da
+ * própria planilha; a soma e o novo total ficam na aba Historico. Idempotente por requestId: repetir NÃO soma de novo.
+ * Recusa quando a célula QUANTIDADE é fórmula (não seria seguro sobrescrevê-la).
+ */
+function somarQuantidade(req) {
+  var id = String(req.materialId || '');
+  var rid = String(req.requestId || '');
+  var soma = req.quantidade;
+  if (!/^[\w.-]{1,64}$/.test(id) || !/^[\w.-]{1,64}$/.test(rid) || typeof soma !== 'number' || !isFinite(soma) || soma <= 0 || soma > 1000000 || Math.round(soma * 1000) !== soma * 1000)
+    return { ok: false, erro: 'dados_invalidos' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var M = tabela(ABA_MATERIAIS, ['ID_MATERIAL', 'VENDA', 'LOTE', 'CODIGO', 'DESCRICAO', 'QUANTIDADE']);
+    var linha = achar(M, id);
+    var cel = M.sh.getRange(linha, M.idx['QUANTIDADE'] + 1);
+    var feito = props.getProperty('qtys_' + rid);
+    if (feito) { // repetição (ex.: queda de rede depois de somar): reaplica o MESMO resultado, nunca soma outra vez
+      var antes = JSON.parse(feito);
+      cel.setValue(antes.atual);
+      return { ok: true, somada: soma, anterior: antes.anterior, atual: antes.atual };
+    }
+    if (cel.getFormula && cel.getFormula()) return { ok: false, erro: 'quantidade_formula' };
+    var r = M.v[linha - 1];
+    var anterior = Number(r[M.idx['QUANTIDADE']]);
+    if (!isFinite(anterior)) anterior = 0; // célula vazia conta como 0
+    var atual = Math.round((anterior + soma) * 1000) / 1000;
+    if (atual > 1000000) return { ok: false, erro: 'limite_excedido' };
+    escreverHistorico(M, r, id, anterior, atual); // registro ANTES da alteração
+    props.setProperty('qtys_' + rid, JSON.stringify({ anterior: anterior, atual: atual })); // intenção gravada antes de mexer na célula
+    cel.setValue(atual);
+    return { ok: true, somada: soma, anterior: anterior, atual: atual };
   } finally {
     lock.releaseLock();
   }

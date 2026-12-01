@@ -38,7 +38,9 @@ export function createAppsScript(url: string, key: string, fetchImpl: typeof fet
     pendente ??= chamar({ action: 'read' })
       .then((j) => {
         if (!Array.isArray(j.lotes) || !Array.isArray(j.materiais)) throw new Error('Resposta de leitura inválida');
-        return { lotes: j.lotes as Lote[], materiais: j.materiais as Material[] };
+        // versões antigas do script não mandam `extras`: tratamos como "sem fotos extras"
+        const materiais = (j.materiais as Material[]).map((m) => ({ ...m, extras: Array.isArray(m.extras) ? m.extras : [] }));
+        return { lotes: j.lotes as Lote[], materiais };
       })
       .finally(() => {
         pendente = null;
@@ -53,8 +55,8 @@ export function createAppsScript(url: string, key: string, fetchImpl: typeof fet
     async listMateriais() {
       return (await ler()).materiais;
     },
-    async salvarFoto({ materialId, uploadId, jpeg }) {
-      const j = await chamar({ action: 'photo', materialId, uploadId, jpegBase64: jpeg.toString('base64') });
+    async salvarFoto({ materialId, uploadId, jpeg, extra }) {
+      const j = await chamar({ action: 'photo', materialId, uploadId, jpegBase64: jpeg.toString('base64'), extra: extra === true });
       if (typeof j.urlImagem !== 'string') throw new Error('Resposta de gravação inválida');
       return { urlImagem: j.urlImagem };
     },
@@ -77,12 +79,17 @@ export function createAppsScript(url: string, key: string, fetchImpl: typeof fet
       if (typeof j.anterior !== 'number' || typeof j.atual !== 'number') throw new Error('Resposta de quantidade inválida');
       return { alterada: j.alterada === true, anterior: j.anterior, atual: j.atual };
     },
-    async registrarUrl({ materialId, urlImagem }) {
-      await chamar({ action: 'seturl', materialId, url: urlImagem });
+    async registrarUrl({ materialId, urlImagem, extra }) {
+      await chamar({ action: 'seturl', materialId, url: urlImagem, extra: extra === true });
     },
-    async lerFoto(materialId) {
+    async somarQuantidade({ materialId, quantidade, requestId }) {
+      const j = await chamar({ action: 'addqty', materialId, quantidade, requestId });
+      if (typeof j.anterior !== 'number' || typeof j.atual !== 'number') throw new Error('Resposta de soma inválida');
+      return { anterior: j.anterior, atual: j.atual };
+    },
+    async lerFoto(materialId, indice = 0) {
       try {
-        const j = await chamar({ action: 'image', materialId });
+        const j = await chamar({ action: 'image', materialId, n: indice });
         if (typeof j.data !== 'string' || typeof j.contentType !== 'string') return null;
         return { contentType: j.contentType, data: Buffer.from(j.data, 'base64') };
       } catch (e) {

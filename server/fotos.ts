@@ -12,17 +12,17 @@ export async function salvarFotoMaterial(
   m: Pick<Material, 'id' | 'lote'>,
   uploadId: string,
   jpeg: Buffer,
-  deps: { env?: NodeJS.ProcessEnv; blob?: typeof enviarParaBlob } = {},
+  deps: { env?: NodeJS.ProcessEnv; blob?: typeof enviarParaBlob; extra?: boolean } = {},
 ): Promise<{ urlImagem: string; destino: 'blob' | 'drive' }> {
   const env = deps.env ?? process.env;
   if (m.lote >= loteInicialBlob(env)) {
     if (env.BLOB_READ_WRITE_TOKEN) {
       const urlImagem = await (deps.blob ?? enviarParaBlob)(m.id, uploadId, jpeg);
-      await ds.registrarUrl({ materialId: m.id, urlImagem });
+      await ds.registrarUrl({ materialId: m.id, urlImagem, extra: deps.extra });
       return { urlImagem, destino: 'blob' };
     }
     console.warn('BLOB_READ_WRITE_TOKEN ausente: salvando no Drive');
   }
-  const r = await ds.salvarFoto({ materialId: m.id, uploadId, jpeg });
+  const r = await ds.salvarFoto({ materialId: m.id, uploadId, jpeg, extra: deps.extra });
   return { urlImagem: r.urlImagem, destino: 'drive' };
 }
