@@ -43,6 +43,9 @@ export function createMock(): DataSource {
   const qtdFeitas = new Map<string, { alterada: boolean; anterior: number; atual: number }>(); // requestId -> resultado
 
   return {
+    async suporta() {
+      return true;
+    },
     async listLotes() {
       return lotesMem.map((l) => ({ ...l }));
     },

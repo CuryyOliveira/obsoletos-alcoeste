@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { exigirAdmin } from '../../server/auth.js';
 import { getDataSource, invalidate, snapshot } from '../../server/datasource.js';
-import { salvarFotoMaterial } from '../../server/fotos.js';
+import { MSG_SCRIPT_DESATUALIZADO, salvarFotoMaterial } from '../../server/fotos.js';
 import { idValido, parseJpegDataUrl, validarQuantidade, validarSoma } from '../../server/validate.js';
 
 export const config = { api: { bodyParser: { sizeLimit: '5mb' } } };
@@ -24,6 +24,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!material) return res.status(404).json({ erro: 'Material não encontrado.' });
     // Foto ADICIONAL só vale se o item já tem a principal; senão esta passa a ser a principal.
     const ehExtra = extra === true && !!material.urlImagem;
+    // Script do Google desatualizado: uma foto "extra" seria gravada como TROCA da principal. Recusa antes de gravar qualquer coisa.
+    if (ehExtra && !(await getDataSource().suporta('fotos_extras'))) return res.status(409).json({ erro: MSG_SCRIPT_DESATUALIZADO });
+    if (s.valor !== null && !(await getDataSource().suporta('somar_saldo'))) return res.status(409).json({ erro: MSG_SCRIPT_DESATUALIZADO });
     const r = await salvarFotoMaterial(getDataSource(), material, uploadId, jpeg, { extra: ehExtra });
     // Quantidade confirmada pelo conferente: só mexe na planilha se for diferente da que o site mostrava.
     // O uploadId serve de requestId: repetir o envio não duplica a foto nem o registro no Historico.
@@ -53,6 +56,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(200).json({ ok: true, extra: ehExtra, soma, quantidade: qtd, urlImagem: r.urlImagem.startsWith('data:') ? null : r.urlImagem });
   } catch (e) {
     console.error('admin/foto', (e as Error).message);
+    if (/acao_invalida/.test((e as Error).message)) return res.status(409).json({ erro: MSG_SCRIPT_DESATUALIZADO });
     res.status(502).json({ erro: 'Falha ao salvar. Toque em tentar novamente: não será duplicado.' });
   }
 }

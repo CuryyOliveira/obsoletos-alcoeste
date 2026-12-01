@@ -31,3 +31,33 @@ describe('fonte Apps Script', () => {
     expect((await com.lerFoto('01-1'))!.data.toString()).toBe('abc');
   });
 });
+
+describe('fonte Apps Script: versão do script publicada', () => {
+  const resp2 = (o: unknown) => Promise.resolve(new Response(JSON.stringify(o), { status: 200 }));
+  it('script ANTIGO (não conhece a ação "recursos") => não suporta fotos extras nem somar saldo', async () => {
+    const f = vi.fn(() => resp2({ ok: false, erro: 'acao_invalida' }));
+    const ds = createAppsScript('https://x/exec', 'k', f as unknown as typeof fetch);
+    expect(await ds.suporta('fotos_extras')).toBe(false);
+    expect(await ds.suporta('somar_saldo')).toBe(false);
+  });
+  it('script NOVO informa os recursos; resposta positiva é guardada (1 só chamada)', async () => {
+    const f = vi.fn(() => resp2({ ok: true, recursos: ['fotos_extras', 'somar_saldo'] }));
+    const ds = createAppsScript('https://x/exec', 'k', f as unknown as typeof fetch);
+    expect(await ds.suporta('fotos_extras')).toBe(true);
+    expect(await ds.suporta('somar_saldo')).toBe(true);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+  it('resposta NEGATIVA não é guardada: ao publicar a versão nova o site passa a aceitar na hora', async () => {
+    let novo = false;
+    const f = vi.fn(() => resp2(novo ? { ok: true, recursos: ['somar_saldo'] } : { ok: false, erro: 'acao_invalida' }));
+    const ds = createAppsScript('https://x/exec', 'k', f as unknown as typeof fetch);
+    expect(await ds.suporta('somar_saldo')).toBe(false);
+    novo = true;
+    expect(await ds.suporta('somar_saldo')).toBe(true);
+    expect(await ds.suporta('fotos_extras')).toBe(false); // recurso que a lista não traz
+  });
+  it('outros erros (chave errada, rede) NÃO viram "não suporta": propagam', async () => {
+    const ds = createAppsScript('https://x/exec', 'k', (() => resp2({ ok: false, erro: 'nao_autorizado' })) as unknown as typeof fetch);
+    await expect(ds.suporta('somar_saldo')).rejects.toThrow(/nao_autorizado/);
+  });
+});

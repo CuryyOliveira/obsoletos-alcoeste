@@ -11,6 +11,8 @@ var ABA_MATERIAIS = 'Materiais';
 var ABA_LOTES = 'Lotes';
 var ABA_EXCLUIDOS = 'Excluidos';
 var ABA_HISTORICO = 'Historico';
+// O que ESTA versão do script sabe fazer. O site recusa operações que a versão publicada não conhece (evita gravar errado).
+var RECURSOS = ['fotos_extras', 'somar_saldo'];
 var ABA_FOTOS = 'Fotos'; // fotos EXTRAS de um material (a 1ª continua em URL_IMAGEM)
 var ABA_MODELO_LOTE = 'Lote 1'; // aba-modelo (visão do comprador) copiada para cada lote novo
 var MAX_BYTES = 3 * 1024 * 1024;
@@ -36,6 +38,7 @@ function doPost(e) {
       case 'delete': return out(excluirMaterial(req));
       case 'qty': return out(alterarQuantidade(req));
       case 'addqty': return out(somarQuantidade(req));
+      case 'recursos': return out({ ok: true, recursos: RECURSOS }); // o site confere isto antes de gravar fotos extras / somar saldo
       case 'addlote': return out(criarLote(req));
       default: return out({ ok: false, erro: 'acao_invalida' });
     }

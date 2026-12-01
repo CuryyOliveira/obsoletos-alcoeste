@@ -28,7 +28,11 @@ export interface NovoLote {
   requestId: string; // repetir o mesmo requestId não cria outro lote
 }
 
+export type Recurso = 'fotos_extras' | 'somar_saldo';
+
 export interface DataSource {
+  /** A fonte de dados publicada sabe fazer isto? (o script do Google pode estar numa versão antiga) */
+  suporta(recurso: Recurso): Promise<boolean>;
   listLotes(): Promise<Lote[]>;
   listMateriais(): Promise<Material[]>;
   /** Grava a foto (Drive). Principal: URL na coluna I. `extra`: acrescenta à aba Fotos, sem mexer na principal. Idempotente por uploadId. */

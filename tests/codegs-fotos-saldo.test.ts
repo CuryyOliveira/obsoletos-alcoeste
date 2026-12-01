@@ -221,3 +221,10 @@ describe('somar saldo', () => {
     expect(String(A.abas.Historico.v[1][5])).not.toContain('#FORMULA');
   });
 });
+
+describe('versão do script', () => {
+  it('informa o que sabe fazer (o site confere antes de gravar)', () => {
+    expect(A.chamar({ action: 'recursos' })).toEqual({ ok: true, recursos: ['fotos_extras', 'somar_saldo'] });
+    expect(A.chamar({ action: 'recursos', key: 'errada' }).erro).toBe('nao_autorizado'); // exige a chave
+  });
+});

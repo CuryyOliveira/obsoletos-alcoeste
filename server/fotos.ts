@@ -26,3 +26,6 @@ export async function salvarFotoMaterial(
   const r = await ds.salvarFoto({ materialId: m.id, uploadId, jpeg, extra: deps.extra });
   return { urlImagem: r.urlImagem, destino: 'drive' };
 }
+
+export const MSG_SCRIPT_DESATUALIZADO =
+  'O script do Google está numa versão antiga e ainda não faz isso. NADA foi salvo. No Apps Script: Implantar → Gerenciar implantações → lápis → Nova versão → Implantar. Depois tente de novo.';

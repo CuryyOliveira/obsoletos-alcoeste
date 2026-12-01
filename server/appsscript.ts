@@ -1,4 +1,4 @@
-import type { DataSource, Lote, Material } from './types.js';
+import type { DataSource, Lote, Material, Recurso } from './types.js';
 
 interface Resposta {
   ok: boolean;
@@ -48,7 +48,22 @@ export function createAppsScript(url: string, key: string, fetchImpl: typeof fet
     return pendente;
   }
 
+  // Só guardamos respostas POSITIVAS: assim que o proprietário publica a versão nova do script, o site passa a aceitar na hora.
+  let recursos: { at: number; lista: string[] } | null = null;
+
   return {
+    async suporta(recurso: Recurso) {
+      if (recursos && Date.now() - recursos.at < 5 * 60_000 && recursos.lista.includes(recurso)) return true;
+      try {
+        const j = await chamar({ action: 'recursos' });
+        const lista = Array.isArray(j.recursos) ? (j.recursos as string[]) : [];
+        recursos = { at: Date.now(), lista };
+        return lista.includes(recurso);
+      } catch (e) {
+        if (/acao_invalida/.test((e as Error).message)) return false; // script antigo não conhece nem a pergunta
+        throw e;
+      }
+    },
     async listLotes() {
       return (await ler()).lotes;
     },
